@@ -20,6 +20,10 @@
 #include "pm-internal.h"
 #include "pm_server_lib.h"
 
+#define SSCTL_SERVICE_CLIENT_NAME "ssctl-service"
+#define SSCTL_SERVICE_RECV_TIMEOUT_SEC 25
+#define DEFAULT_RECV_TIMEOUT_SEC 5
+
 static int trace_fd = -1;
 
 void trace_log_init(void) {
@@ -91,6 +95,7 @@ static int send_event(const char *name, const struct pm_event *pm_data)
 		return -ENODEV;
 	}
 
+
 	memset(&pm_notify, 0, sizeof(pm_notify));
 	get_socket_path(name, pm_notify.sun_path);
 	fprintf(stderr, SD_INFO "got socket path %s\n", pm_notify.sun_path);
@@ -110,6 +115,14 @@ static int send_event(const char *name, const struct pm_event *pm_data)
 		return -ENODEV;
 	}
 
+	struct timeval recv_timeout = {0};
+	recv_timeout.tv_sec = !strcmp(name, SSCTL_SERVICE_CLIENT_NAME) ?
+		SSCTL_SERVICE_RECV_TIMEOUT_SEC : DEFAULT_RECV_TIMEOUT_SEC;
+	if (setsockopt(pm_notify_fd, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout)) < 0) {
+		fprintf(stderr, SD_ERR "Error setting recv timeout for client %s errno=%s\n", name, strerror(errno));
+		close(pm_notify_fd);
+		return -ENODEV;
+	}
 	if (pm_data->mode == PM_MODE_DS)
 		strlcpy(pm_ops,"deepsleep" , PM_MAX_BUF_LEN);
 	else if (pm_data->mode == PM_MODE_S2R)
@@ -126,8 +139,20 @@ static int send_event(const char *name, const struct pm_event *pm_data)
 	clock_gettime(CLOCK_BOOTTIME, &start);
 	send(pm_notify_fd, (const unsigned char *)pm_data, sizeof(*pm_data), 0);
 	fprintf(stderr, SD_INFO "%s: sent pm_data.cmd %s, pm_data.mode %s, pm_data.lpm_mode %d\n", name, suspend_resume, pm_ops, pm_data->lpm_mode);
-	recv(pm_notify_fd, (unsigned char *)buf, MAX_BUF_LEN, 0);
+	ret = recv(pm_notify_fd, (unsigned char *)buf, MAX_BUF_LEN, 0);
 	close(pm_notify_fd);
+
+	if (ret < 0) {
+		if (errno == EAGAIN || errno == EWOULDBLOCK) {
+		fprintf(stderr, SD_ERR "Timed out waiting for response from client %s after %lds\n",
+			name, (long)recv_timeout.tv_sec);
+			trace_log_close();
+			return -ETIMEDOUT;
+		}
+		fprintf(stderr, SD_ERR "Error receiving response from client %s errno=%s\n", name, strerror(errno));
+		trace_log_close();
+		return -errno;
+	}
 
 	fprintf(stderr, SD_INFO "Received %s from client-%s\n", buf, name);
 
