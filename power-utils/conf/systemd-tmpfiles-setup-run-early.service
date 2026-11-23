@@ -1,0 +1,19 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: BSD-3-Clause-Clear
+
+[Unit]
+Description=Early /run tmpfiles setup pass (before module loading)
+DefaultDependencies=no
+
+# Runs any tmpfiles-early.d rules (e.g. qcom_pm socket dir) before services
+# that need them start, and before module loading. Generic pass so other
+# consumers can drop a conf into tmpfiles-early.d/ without their own unit.
+Before=systemd-modules-load.service pil-rm.service smcinvoke.service synx-service.service ssr-rm.service sail-mailbox.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=systemd-tmpfiles --create /usr/lib/tmpfiles-early.d/qcom_run.conf
+
+[Install]
+WantedBy=multi-user.target
