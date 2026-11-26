@@ -1,0 +1,20 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: BSD-3-Clause-Clear
+
+[Unit]
+Description=PSAIL monitor profile control service
+Requires=pil-rm.service
+After=pil-rm.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/psail-mon
+Restart=on-failure
+RestartSec=1s
+RuntimeDirectory=psail-mon
+RuntimeDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
